@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>CEIBO SOC Lab</title>
+<style>
+  body { margin:0; background:#0b0f14; color:#d6e2ee; font-family:Consolas,monospace; font-size:13px; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:10px 16px; background:#111923; border-bottom:1px solid #1f2d3d; }
+  .cont span { margin-left:14px; }
+  select, button { background:#1f2d3d; color:#d6e2ee; border:1px solid #2c3e52; padding:5px 10px; cursor:pointer; font-family:inherit; }
+  #barra { padding:8px 16px; background:#0e151e; border-bottom:1px solid #1f2d3d; display:flex; gap:10px; align-items:center; }
+  #main { display:flex; height:calc(100vh - 100px); }
+  #tabla { flex:1; overflow-y:auto; }
+  table { width:100%; border-collapse:collapse; }
+  th { position:sticky; top:0; background:#111923; text-align:left; padding:6px 10px; }
+  td { padding:4px 10px; border-bottom:1px solid #151f2b; }
+  tbody tr { cursor:pointer; }
+  tbody tr:hover { background:#16212e; }
+  tr.sel { background:#1c2b3d; }
+  .INFO { color:#8aa0b5; } .MEDIA { color:#facc15; } .ALTA { color:#fb923c; } .CRITICA { color:#f87171; font-weight:bold; }
+  #panel { width:340px; border-left:1px solid #1f2d3d; background:#0e151e; padding:14px; overflow-y:auto; }
+  #panel h3 { margin:0 0 10px; font-size:14px; }
+  .campo { margin:6px 0; } .campo b { color:#7dd3fc; }
+  #tickets div { padding:4px 0; border-bottom:1px solid #151f2b; }
+</style>
+</head>
+<body>
+<header>
+  <div>CEIBO SOC Lab — Consola de analista</div>
+  <div class="cont">
+    <span id="cInfo">INFO: 0</span><span id="cMedia">MEDIA: 0</span>
+    <span id="cAlta">ALTA: 0</span><span id="cCritica">CRÍTICA: 0</span>
+    <button id="btnPausa">Pausar</button>
+  </div>
+</header>
+<div id="barra">
+  Fuente:
+  <select id="fFuente">
+    <option value="">Todas</option><option>AUTH</option><option>FIREWALL</option><option>DNS</option><option>ENDPOINT</option>
+  </select>
+  Severidad:
+  <select id="fSev">
+    <option value="">Todas</option><option>INFO</option><option>MEDIA</option><option>ALTA</option><option>CRITICA</option>
+  </select>
+</div>
+<div id="main">
+  <div id="tabla">
+    <table>
+      <thead><tr><th>ID</th><th>Hora</th><th>Fuente</th><th>Sev.</th><th>Usuario</th><th>IP</th><th>Evento</th></tr></thead>
+      <tbody id="cuerpo"></tbody>
+    </table>
+  </div>
+  <div id="panel">
+    <h3>Detalle del evento</h3>
+    <div id="detalle">Hacé clic en un evento para analizarlo.</div>
+    <hr style="border-color:#1f2d3d;margin:14px 0">
+    <h3>Tickets abiertos (<span id="nTickets">0</span>)</h3>
+    <div id="tickets"></div>
+  </div>
+</div>
+<script src="logs.js"></script>
+<script>
+  const eventos = [];
+  const cont = { INFO:0, MEDIA:0, ALTA:0, CRITICA:0 };
+  const tickets = [];
+  let pausado = false;
+  let seleccionado = null;
+
+  const cuerpo = document.getElementById('cuerpo');
+  const fFuente = document.getElementById('fFuente');
+  const fSev = document.getElementById('fSev');
+
+  function pasaFiltro(e) {
+    return (!fFuente.value || e.fuente === fFuente.value) &&
+           (!fSev.value || e.sev === fSev.value);
+  }
+
+  function dibujarTabla() {
+    cuerpo.innerHTML = '';
+    eventos.filter(pasaFiltro).slice(0, 200).forEach(e => {
+      const tr = document.createElement('tr');
+      tr.className = e.sev + (seleccionado && seleccionado.id === e.id ? ' sel' : '');
+      tr.innerHTML = `<td>${e.id}</td><td>${e.ts.toLocaleTimeString('es-AR')}</td><td>${e.fuente}</td><td>${e.sev}</td><td>${e.usuario}</td><td>${e.ip}</td><td>${e.msg}</td>`;
+      tr.onclick = () => { seleccionado = e; mostrarDetalle(e); dibujarTabla(); };
+      cuerpo.appendChild(tr);
+    });
+  }
+
+  function mostrarDetalle(e) {
+    const yaTicket = tickets.some(t => t.evento.id === e.id);
+    document.getElementById('detalle').innerHTML = `
+      <div class="campo"><b>ID:</b> ${e.id}</div>
+      <div class="campo"><b>Fecha/Hora:</b> ${e.ts.toLocaleString('es-AR')}</div>
+      <div class="campo"><b>Fuente:</b> ${e.fuente}</div>
+      <div class="campo"><b>Severidad:</b> <span class="${e.sev}">${e.sev}</span></div>
+      <div class="campo"><b>Usuario:</b> ${e.usuario}</div>
+      <div class="campo"><b>IP origen:</b> ${e.ip}</div>
+      <div class="campo"><b>Descripción:</b> ${e.msg}</div>
+      <button id="btnTicket" ${yaTicket ? 'disabled' : ''}>${yaTicket ? 'Ticket ya creado' : 'Crear ticket'}</button>`;
+    const btn = document.getElementById('btnTicket');
+    if (!yaTicket) btn.onclick = () => crearTicket(e);
+  }
+
+  function crearTicket(e) {
+    tickets.push({ id: 'T-' + (tickets.length + 1), evento: e, estado: 'Abierto' });
+    mostrarDetalle(e);
+    dibujarTickets();
+  }
+
+  function dibujarTickets() {
+    document.getElementById('nTickets').textContent = tickets.length;
+    document.getElementById('tickets').innerHTML = tickets.map(t =>
+      `<div>${t.id} · <span class="${t.evento.sev}">${t.evento.sev}</span> · ${t.evento.msg}</div>`
+    ).join('');
+  }
+
+  function actualizarContadores() {
+    document.getElementById('cInfo').textContent = 'INFO: ' + cont.INFO;
+    document.getElementById('cMedia').textContent = 'MEDIA: ' + cont.MEDIA;
+    document.getElementById('cAlta').textContent = 'ALTA: ' + cont.ALTA;
+    document.getElementById('cCritica').textContent = 'CRÍTICA: ' + cont.CRITICA;
+  }
+
+  function nuevoEvento() {
+    if (pausado) return;
+    const e = generarEvento();
+    cont[e.sev]++;
+    eventos.unshift(e);
+    if (eventos.length > 500) eventos.pop();
+    actualizarContadores();
+    dibujarTabla();
+  }
+
+  fFuente.onchange = dibujarTabla;
+  fSev.onchange = dibujarTabla;
+  document.getElementById('btnPausa').onclick = (ev) => {
+    pausado = !pausado;
+    ev.target.textContent = pausado ? 'Reanudar' : 'Pausar';
+  };
+
+  setInterval(nuevoEvento, 800);
+</script>
+<script src="mitre-tecnicas.js"></script>
+<script src="escenarios.js"></script>
+<script src="dashboard.js"></script>
+<script src="asistente.js"></script>
+</body>
+</html>
